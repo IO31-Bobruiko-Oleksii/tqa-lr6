@@ -1,0 +1,34 @@
+[PC1 - bobruiko-tqa-2026]
+hostname
+ip -br -4 address
+sudo -v
+sudo ip tuntap add tap31 mode tap user bobruiko-tqa-2026
+sudo ip address add 172.26.31.1/24 dev tap31
+sudo ip link set dev tap31 up
+sudo sysctl -w net.ipv4.ip_forward=1
+sudo iptables -t nat -A POSTROUTING -s 172.26.31.0/24 -o enp0s3 -j MASQUERADE
+cat /etc/dhcp/bob6.conf
+sudo dhcpd -4 -user dhcpd -group dhcpd -lf /var/lib/dhcp/dhcpd.leases.bb6 -cf /etc/dhcp/bob6.conf tap31
+sudo python3 -m http.server --bind 172.26.31.1 --directory web 80 >http.log 2>&1 &
+sudo /usr/bin/python3 -m aiosmtpd -l 172.26.31.1:25 -c aiosmtpd.handlers.Sink >smtp.log 2>&1 &
+sudo dumpcap -q -i tap31 -f 'arp or net 172.26.31.0/24 or udp port 67 or udp port 68' -i enp0s3 -f 'icmp and host 10.0.2.2' -w - >captures/osi-session.pcapng 2>capture.log &
+sudo dumpcap -q -i tap31 -w - 2>monitor.log | wireshark -k -i - >window.log 2>&1 &
+sudo /usr/bin/python3 -m aiosmtpd -n -l 172.26.31.1:25 -c aiosmtpd.handlers.Sink >smtp.log 2>&1 &
+ping -c 3 -i 0.3 172.26.31.40
+ip neigh show dev tap31
+sudo kill -INT 3723 3731
+tshark -nr captures/osi-session.pcapng -Y 'dhcp || http'
+tshark -nr captures/osi-session.pcapng -Y 'icmp.type == 8 && ip.dst == 10.0.2.2' -T fields -e frame.interface_name -e ip.src -e ip.ttl -e icmp.seq
+tshark -nr captures/osi-session.pcapng -Y 'smtp.response.code == 250 || smtp.response.code == 354 || smtp.response.code == 221'
+history -w
+
+[PC2 - mail-client]
+hostname
+dhclient -4 -v -1 -sf /sbin/dhclient-script eth0
+ip -4 address show dev eth0
+route -n
+ping -c 3 -i 1 -s 68 10.0.2.2
+lynx -dump -nolist http://172.26.31.1/
+/usr/bin/busybox telnet 172.26.31.1 25
+history -w
+history -w /dev/ttyS1
